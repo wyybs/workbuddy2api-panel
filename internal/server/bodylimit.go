@@ -11,10 +11,14 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -57,8 +61,9 @@ func (h *Handler) readBody(w http.ResponseWriter, r *http.Request) ([]byte, *bod
 	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if wait := time.Since(start); wait > slowBodyWarn {
 		// 只记元信息：路径、读了多长、多慢、声明了多少。不含 body 内容。
-		log.Printf("WARN: [server] slow request body: %s %s read %d bytes in %s (Content-Length=%d)",
-			r.Method, r.URL.Path, len(body), wait.Round(time.Millisecond), r.ContentLength)
+		log.Printf("WARN: [server] slow request body: %s %s read %d bytes in %s (Content-Length=%d, Content-Encoding=%q)",
+			r.Method, r.URL.Path, len(body), wait.Round(time.Millisecond), r.ContentLength,
+			r.Header.Get("Content-Encoding"))
 	}
 	if int64(len(body)) > limit {
 		drainBody(w, r, limit)
@@ -67,7 +72,41 @@ func (h *Handler) readBody(w http.ResponseWriter, r *http.Request) ([]byte, *bod
 	if err != nil {
 		return nil, &bodyReadError{Err: err}
 	}
-	return body, nil
+	return decodeBody(body, r.Header.Get("Content-Encoding"), limit)
+}
+
+// decodeBody 按 Content-Encoding 还原请求体。
+//
+// 为什么需要（2026-12-07 线上故障）：WorkBuddy 5.12.3 起对**大**请求体自动 gzip，
+// 而此前网关完全不看这个头，于是压缩体被当成「不是合法 JSON」回 400 ——
+// 表现为短请求正常、长上下文必失败（客户端侧看到的就是「聊着聊着就断」）。
+// 错误文案会带 `\x1f\x8b` 开头的乱码，那是 gzip 魔数，不是 JSON 错误。
+//
+// 只认 gzip/identity：这是当前客户端实际会发的。遇到 br/zstd 等明确回错并**说出是哪个编码**，
+// 比原来的「不是合法 JSON」有用得多——下次客户端再换算法时，日志上一眼就能看出来。
+//
+// 🔴 解压输出同样受 limit 约束：压缩比可达 1000:1，不设限等于把上面的 OOM 护栏拆掉。
+func decodeBody(body []byte, encoding string, limit int64) ([]byte, *bodyReadError) {
+	switch {
+	case encoding == "", strings.EqualFold(encoding, "identity"):
+		return body, nil
+	case strings.EqualFold(encoding, "gzip"), strings.EqualFold(encoding, "x-gzip"):
+		zr, err := gzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, &bodyReadError{Err: fmt.Errorf("decode gzip: %w", err)}
+		}
+		defer zr.Close()
+		out, err := io.ReadAll(io.LimitReader(zr, limit+1))
+		if err != nil {
+			return nil, &bodyReadError{Err: fmt.Errorf("decode gzip: %w", err)}
+		}
+		if int64(len(out)) > limit {
+			return nil, &bodyReadError{TooLarge: true, Limit: limit}
+		}
+		return out, nil
+	default:
+		return nil, &bodyReadError{Err: fmt.Errorf("unsupported Content-Encoding %q (supported: gzip, identity)", encoding)}
+	}
 }
 
 // drainBody 排空剩余上传（读满 limit 字节或 2s 到点即停）。限时是为了不让一个慢速
