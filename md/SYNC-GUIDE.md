@@ -24,8 +24,8 @@
 
 | 能力 | 基线值 | 怎么量 |
 |---|---|---|
-| 面板路由数 | 81 | `grep -rhoE 'HandleFunc\("' internal/panel \| wc -l` |
-| 服务端路由数 | 34 | `grep -rhoE 'HandleFunc\("' internal/server \| wc -l` |
+| 面板路由数 | 85 | `grep -rhoE 'HandleFunc\("' internal/panel \| wc -l` |
+| 服务端路由数 | 36 | `grep -rhoE 'HandleFunc\("' internal/server \| wc -l` |
 | 模型白名单逻辑 | 存在 `NormalizeAllowedModels` | `grep -rn NormalizeAllowedModels internal/livecfg` |
 | 账号池选号链路 | `pick.go` / `cooldown.go` / `plan.go` 均在 | `ls internal/pool` |
 
@@ -58,6 +58,12 @@
 > 统一用户数据目录（Linux 不生效）。新增配置键 `auth_dir` / `security.ip_blacklist` /
 > `model_quota_skip_percent`（后两者默认关闭）。`features.system_tail` 随上游自身 revert
 > 未落地（`8c64791` 引入 + `8b7921d` 回滚，净效果为零）。
+> → **85 / 36**（2026-12-07，随上游 58 条跟入（5 天积压）：额度主动扫描 `GET /panel/api/quotascan`
+> + `POST .../run`、账号任务历史 `GET /panel/api/tasks`、认证债务探针 `GET /healthz/auth` +
+> `GET /healthz/proxy`、模型单测 `POST /panel/api/models/test`，面板 +4、服务端 +2；另含
+> 出站连接池按账号凭据隔离（`conn_pool_per_credential` **默认开**）、会话绑定改 MRU 候选列表、
+> 按模型首字节超时、`models.bare_realm` 三档（默认零变化）。新增 12 个配置键，
+> `quota_scan_enabled` 默认 **false**（真计费请求，需显式 opt-in）。
 >
 > ⚠️ 计数口径是**出现次数**（含测试文件里的 httptest mux），不能单看数字判收窄。
 > 判「有没有被砍能力」用路由集合差集：
@@ -207,7 +213,7 @@ dns:
 - [ ] 动手前做过并发自检（§3 第 0 步）：HEAD 最近提交在 15 分钟内时，已先 `fetch` + 对齐远端
 - [ ] `go build ./...` 通过
 - [ ] `go test ./...` 通过（442 个测试文件，慢是正常的）
-- [ ] 路由计数回到 81 / 34
+- [ ] 路由计数回到 85 / 36
 - [ ] `go.mod` 的 module 路径仍是我们 fork 的（若上游改名需评估）
 - [ ] `md/SYNC-LOG.md` 已追加一条，含回滚 tag
 - [ ] `origin/local` 与 `origin/main` 均已推送（`main` 只允许 ff；用 `git ls-remote` 复核，别看 fork 页面）
