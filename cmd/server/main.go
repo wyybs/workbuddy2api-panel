@@ -347,13 +347,13 @@ func main() {
 		GrowthHours:    cfg.Schedule.GrowthHours,
 		// 余额采样记录器：挂在余额刷新之后（scheduler 内），nil = 不采样。
 		Balance: bal,
+		Tasks:   taskHist,
 		// 主动配额扫描：nil = 关闭。周期由 SetQuotaScanInterval 在下面设（0 = 关闭）。
 		QuotaScan:           quotaScan,
 		QuotaScanModels:     cfg.Pool.QuotaScanModels,
 		QuotaScanBatch:      cfg.Pool.QuotaScanBatch,
 		QuotaScanMaxFails:   cfg.Pool.QuotaScanMaxFails,
 		QuotaScanMaxPerAcct: 8,
-		Tasks:               taskHist,
 		// 快过期积分优先消耗：签到/余额刷新按此窗口分桶（issue:积分过期）。
 		ExpiringSoonWindow:  cfg.ExpiringSoonDur,
 		CheckinDisabled:     !cfg.Schedule.CheckinEnabled,

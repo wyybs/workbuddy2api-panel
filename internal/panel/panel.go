@@ -76,15 +76,15 @@ type Config struct {
 	// StickyCount 返回粘性会话绑定数；nil 时报告 0。
 	StickyCount func() int
 
+	// Tasks 任务历史读取源（见 internal/taskhist）；nil 时 /panel/api/tasks 返回 501。
+	// 只读：写入在 scheduler，面板只管展示。
+	Tasks *taskhist.Store
 	// 主动配额扫描（见 internal/quotascan）：全部可为零值，视图随之降级。
 	QuotaScan                *quotascan.Recorder
 	RunQuotaScan             func() int
 	QuotaScanEnabled         func() bool
 	QuotaScanIntervalMinutes int
 	QuotaScanBatch           int
-	// Tasks 任务历史读取源（见 internal/taskhist）；nil 时 /panel/api/tasks 返回 501。
-	// 只读：写入在 scheduler，面板只管展示。
-	Tasks *taskhist.Store
 
 	// RescueToday 今日各类救援次数（narration/toolonly/starved）；nil 时不上报。
 	// 用来把「今天怎么突然多花了钱」变成面板上一眼能看到的数（issue #273）。
