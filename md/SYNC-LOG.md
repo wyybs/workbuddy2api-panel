@@ -10,6 +10,31 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-07 11:22 部署到 192.168.2.22（58 条上线；粘性与探针均验证通过）
+
+- 服务器 `c33cc1f → b1ca5ad`。镜像回滚点：**`pre-20261207-1119`**；
+  配置备份 `config.json.bak-20261207-1119`（本批 12 个新键全部有默认值，未改配置）。
+- 大增量（+10890 行）**直接走 bundle**：276K → `scp` → `fetch + merge --ff-only`，一次成功。
+  没有再试 `pull`（按 12-01 记的判据：>2000 行就预先走 bundle）。
+- 重建 **1m36s**。
+- 验证：
+  - 容器 `Up (healthy)`；启动日志 **0 条 WARN**；
+  - **三个健康探针全 200**：`/healthz`、`/healthz/auth`、`/healthz/proxy`；
+  - `/healthz/auth` → `{"access_expiring_3d":0,"access_expiring_7d":0,"reauth_required":0,
+    "renew_dead":0,"restricted":0,"session_dead":0}` —— **4 个账号 token 全部健康**，
+    没有 3/7 天内到期的，也没有需要重登的；
+  - `/healthz/proxy` → `{"configured":true,"healthy":0,"probed":0,"total":0}` —— 通向代理池已配置但池为空；
+  - 新面板路由 `quotascan` / `tasks` / `models/test` 均 **401**（已注册）；
+  - **会话粘性验证**：同一 `user` 连发 3 次 → 11:21:24 / 11:21:25 / 11:21:26 全部落
+    `199****5721(f88cbc02)`，**MRU 改动未破坏粘性**；随后一条无 `user` 的请求落
+    `JUHOON(3597b1a2)`（按权重选，正常）；
+  - 长回答 **200 / 2.57s / 179 字 / finish=stop / credit=0.07**。
+- 回滚：`docker tag workbuddy2api-panel-wb2api:pre-20261207-1119 workbuddy2api-panel-wb2api:latest`
+  + `docker compose up -d --force-recreate`；或服务器 `git reset --hard c33cc1f` 后重建。
+- ⚠️ **新的观察点**：`conn_pool_per_credential` 默认 true，出站连接池按账号凭据隔离。
+  表现为上游看到的连接数变多（每账号独立池）。本次 25 条请求无异常，需继续观察是否出现
+  上游侧连接类错误。
+
 ### 2026-12-07 11:20 跟入 58 条（5 天积压），基线 81/34 → 85/36
 
 - 并发自检（§3 第 0 步）：工作区干净、HEAD 为 12-01 的部署记录、无他会话在动。
