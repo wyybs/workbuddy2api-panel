@@ -10,6 +10,40 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-07 16:08 【本地特有改动】支持 gzip 入站请求体（修客户端 5.12.3 的「总是断开」）
+
+- **现象**：老大反馈「连接总是断开」。今日请求 **32 条里 13 条 400**（40%），
+  且模式固定为「一条 200 紧跟一条 400」。
+- **不是本批代码造成**：`11-30 ~ 12-06` 每天 129~438 条请求、**0 条 400**；
+  400 最早出现在 **11:00:04**，而 58 条那批 11:22 才部署完。全部 400 的 UA 都是
+  `WorkBuddy/5.12.3 CLI/2.181.0`（历史请求是 5.11.3 / 2.176.0）——**客户端升级引入的**。
+- **根因**：客户端对大请求体自动 gzip，网关不看 `Content-Encoding`，
+  压缩体被当成「不是合法 JSON」直接 400。实测复现：
+  ```
+  Content-Encoding: gzip → 400
+  "request body is not valid JSON; it starts with \x1f\x8b\b\x00..."   ← gzip 魔数
+  ```
+  这解释了「短请求正常、长上下文必断」：小 body 不压缩就走 200，长 body 被压缩就 400。
+  另有一条 400 耗时 **162 秒**，是压缩的流式请求等超时才失败。
+- **改动**（`internal/server/bodylimit.go`，约 60 行含注释）：
+  - 新增 `decodeBody`：按 `Content-Encoding` 还原，支持 `gzip` / `x-gzip` / `identity`；
+  - 不认识的编码（br/zstd）明确回错并**点名编码**，不再含糊地报「不是 JSON」；
+  - 🔴 **解压输出同样受 `max_payload` 约束**——压缩比可达 1000:1，不设限等于拆掉 OOM 护栏；
+  - 慢上传 WARN 追加 `Content-Encoding`，下次客户端换算法时一眼可见。
+  - 新增 `internal/server/bodylimit_gzip_test.go`（6 个 decodeBody 子用例 + 1 个端到端）。
+- **实测验证**（部署后打真实网关）：
+  | 场景 | 结果 |
+  |---|---|
+  | 普通 JSON | 200 |
+  | **gzip 压缩** | **200**（修复前 400），正常返回 usage `total_tokens=85` |
+  | `Content-Encoding: br` | 400 + `unsupported Content-Encoding "br" (supported: gzip, identity)` |
+  | 损坏的 gzip | 400 + `decode gzip: unexpected EOF` |
+- 校验：`go build` / `go vet` 通过；全量测试 **32 包 `ok` + 1 个 `no test files`，0 FAIL**。
+- 部署：镜像回滚点 **`pre-20261207-1604`**，重建 1m16s，HEAD `c99b07e`。
+- 🔴 **这是本地特有改动，上游截至 2026-12-07 仍无 `Content-Encoding` 处理**
+  （`git grep Content-Encoding -- internal/server` 为空）。上游将来补上后，cherry-pick
+  这两个文件会冲突——**届时取上游版本、删掉本地 `decodeBody`**，以主线实现为准。
+
 ### 2026-12-07 11:22 部署到 192.168.2.22（58 条上线；粘性与探针均验证通过）
 
 - 服务器 `c33cc1f → b1ca5ad`。镜像回滚点：**`pre-20261207-1119`**；
