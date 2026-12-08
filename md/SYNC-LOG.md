@@ -10,6 +10,20 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-08 13:56 部署到 192.168.2.22（4 条上线；gzip 修复回归通过）
+
+- 服务器 `c99b07e → 343ca8f`。镜像回滚点：**`pre-20261208-1353`**；
+  配置备份 `config.json.bak-20261208-1353`（本批无配置变更）。
+- 22 直连 GitHub 今日不通（25s 超时），**按新口径直接走 bundle**（19K）一次成功。
+- 重建 **1m32s**。
+- 验证：
+  - 容器 `Up (healthy)`；三个探针 `/healthz`、`/healthz/auth`、`/healthz/proxy` 全 **200**；
+  - `/panel/` 200；启动日志 **0 条 WARN**；
+  - 🔴 **gzip 修复回归检查**（重点：重新构建会重编 bodylimit.go）：
+    gzip 压缩请求 **200**、普通请求 **200** —— 昨天的本地改动仍在生效，没有在重新构建中丢失。
+- 回滚：`docker tag workbuddy2api-panel-wb2api:pre-20261208-1353 workbuddy2api-panel-wb2api:latest`
+  + `docker compose up -d --force-recreate`；或 `git reset --hard c99b07e` 后重建。
+
 ### 2026-12-08 13:53 跟入 4 条（面板账号筛选/导出、proxypool 时序），基线维持 85 / 36
 
 - 巡检前提：13:43 首次巡检失败——**本机 FlClash 7890 未监听**（进程在、端口没开），
