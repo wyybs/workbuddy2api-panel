@@ -72,7 +72,56 @@ func (h *Handler) readBody(w http.ResponseWriter, r *http.Request) ([]byte, *bod
 	if err != nil {
 		return nil, &bodyReadError{Err: err}
 	}
-	return decodeBody(body, r.Header.Get("Content-Encoding"), limit)
+	decoded, berr := decodeBody(body, r.Header.Get("Content-Encoding"), limit)
+	if berr != nil {
+		return nil, berr
+	}
+	return unwrapEmbeddedHTTPRequest(decoded), nil
+}
+
+// unwrapEmbeddedHTTPRequest 兼容「客户端把整个 HTTP 请求消息当 body 发」的畸形请求。
+//
+// 现象（2026-12-09，WorkBuddy 5.12.3 在「HTTP 代理」里填了网关地址后）：
+// body 开头是一整行 `POST http://<host>/v1/chat/completions HTTP/1.1`，
+// 后面跟着 Host/Content-Type 等头，**真实 JSON 在两个 CRLF 之后**。
+// 网关此前把它当「不是合法 JSON」回 400，表现为客户端所有对话都失败。
+//
+// 注意与「standard absolute-form」的区别：正常的代理式请求行由 Go 的 http.Server
+// 解析（`r.URL` 是绝对 URL），body 仍是干净 JSON，实测 200 —— 那条路径不需要本函数。
+// 这里只处理 **body 里又包了一个完整请求** 的情况。
+//
+// 剥离后若为空（如无 body 的请求），交给后续 JSON 解析照常报错，不吞掉问题。
+func unwrapEmbeddedHTTPRequest(body []byte) []byte {
+	if !isEmbeddedHTTPRequest(body) {
+		return body
+	}
+	if i := bytes.Index(body, []byte("\r\n\r\n")); i >= 0 {
+		log.Printf("WARN: [server] 检测到请求体里封装了整个 HTTP 请求，已剥离外壳（请在客户端清空 HTTP 代理设置）")
+		return bytes.TrimSpace(body[i+4:])
+	}
+	if i := bytes.Index(body, []byte("\n\n")); i >= 0 {
+		log.Printf("WARN: [server] 检测到请求体里封装了整个 HTTP 请求，已剥离外壳（请在客户端清空 HTTP 代理设置）")
+		return bytes.TrimSpace(body[i+2:])
+	}
+	return body
+}
+
+// isEmbeddedHTTPRequest 判断 body 是否以「HTTP 方法 + 空格 + 绝对 URL」开头。
+// 只看方法行，不解析后续内容——这里的目标是识别畸形封装，不是实现 HTTP 解析器。
+func isEmbeddedHTTPRequest(body []byte) bool {
+	const maxMethodLine = 8 + 8 + 2048 // 方法 + 空格 + scheme://host/path 的合理上界
+	head := body
+	if len(head) > maxMethodLine {
+		head = head[:maxMethodLine]
+	}
+	for _, m := range []string{"POST ", "GET ", "PUT ", "PATCH ", "DELETE ", "HEAD "} {
+		if !bytes.HasPrefix(head, []byte(m)) {
+			continue
+		}
+		rest := head[len(m):]
+		return bytes.HasPrefix(rest, []byte("http://")) || bytes.HasPrefix(rest, []byte("https://"))
+	}
+	return false
 }
 
 // decodeBody 按 Content-Encoding 还原请求体。
