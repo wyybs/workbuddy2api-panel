@@ -10,6 +10,36 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-09 14:58 跟入 17 条（14 实质 + 3 merge），基线 85/36 → 87/36
+
+- 巡检前提：§3 第 0 步并发自检通过——工作区干净，HEAD `bbafdf9`（10:24）距今 4 小时，无并发会话。
+- 上次同步点 `6716d53`（12-08），`inspect.sh` 自动 ff `main` → **`eb900ff`**（`399ed3c..eb900ff`，纯 ff）。
+  新增 **17 条**（14 实质 + 3 merge），**52 文件 +2490 / −257**。
+- 回滚 tag：**`pre-sync-20261209-145453`**（= `bbafdf9`，`git reset --hard pre-sync-20261209-145453` 整段退回）。
+- 搬入 **14 条 `port:`，零冲突**（3 条 merge 不单独搬，内容已由子提交带入）：
+  - 限流事件三件套：`a5f15b5` 面板记录真实限流事件并区分上游/本地来源（#339）、
+    `0057049` 合并重复事件统一落账口径；`handler.go` +87 即为此。
+  - 额度扫描控件：`1a796cb` 配置页补齐控件（#343）、`bbcae74` 状态列改读 `last_result`（#342）、
+    `df70764` 模型白名单进重启清单。
+  - 账号备注改服务端：`5b602c7`（#344，备注存 `state.json`，旧 localStorage 提供一次性上传按钮）、
+    `17b5205` 落盘往返用例、`133d565` 渲染桩补 `remarkName`。
+  - 严格客户端兼容：`a5947d1` 纯 usage 帧补空 delta choice + `models.merge_aliases_in_usage`
+    （**默认 false**）+ 连坐暂停一键解除（新路由 `restriction/release`）。
+  - 修复：`059238c` 剪掉丢包裹头的 DSML 闭标签残片（#346）。
+  - 配置补键：`5a38057` 启动时按默认值补写缺失键（先写 `config.json.bak`，未缺键时不重写）、
+    `7459ff3` 补键日志只列前 8 个。
+  - autobot（CI）：`0e9b88b` 每片就地开 PR、`4257839` 补丁先原样打 `--recount` 兜底。
+- 收窄判定：**零收窄**。删除行中无 `return false` / 默认值翻转 / 开关改关闭；
+  新配置键 `models.merge_aliases_in_usage` 默认 **false**；本地唯一分叉 `bodylimit.go`（gzip +
+  二次封装剥离）**未被本批触碰**，`git diff main..local` 仅剩该 3 个文件（+285 / −3）。
+- 校验：`go build ./...` / `go vet`（6 个改动包）通过；`node --check internal/panel/app.js` 通过；
+  路由 **87 / 36 / 12**，双向差集（`comm -23` / `comm -13`）均为空；
+  `go test ./...` **32 包 ok + 1 no test files，0 FAIL**。
+- ⚠️ 部署注意：
+  1. `config.json` 会被自动补写新键（留 `.bak`）。部署前手动 `cp config.json config.json.bak-<时间>` 多一层保险。
+  2. 账号备注从浏览器 localStorage 搬到服务端：升级后需在备注弹窗点一次「把 N 条本机旧备注上传到服务端」，
+     前缀撞车或池外账号会跳过；localStorage 不会自动清，数据不丢。
+
 ### 2026-12-09 10:24 【本地特有改动 2】剥离 body 里二次封装的 HTTP 请求
 
 - **现象**：客户端报 `400 request body is not valid JSON; it starts with
