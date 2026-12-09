@@ -47,16 +47,25 @@ type cockpitAccount struct {
 	CreatedAt      int64  `json:"created_at"`
 	LastUsed       int64  `json:"last_used"`
 
+	// Remark/Note：账号备注。本仓导出用 remark；workbuddy-switch 的备份用 note
+	// （其 export_import.rs:98 把 note 当本地展示字段合并），两个键当同一语义收。
+	// displayField 是上游自己的 UI 选择，不映射。
+	Remark string `json:"remark"`
+	Note   string `json:"note"`
+
+	// Token 是 BuddyRelay 一类导出把静态 API Key（ck_/pt_）放在单键里的写法：
+	// 没有 refresh_token、通常也没有 uid。只在 decodeCockpitOne 的兜底分支使用。
+	Token string `json:"token"`
+
 	// EnterpriseID 兼容导出工具的两种写法：cockpit 字段多为 snake_case，
 	// auth 文件与登录接口用 camelCase。任一带值即视为企业版，供签到 /
 	// 成长任务门控与额度口径使用（见 auth.IsEnterprise）。
 	EnterpriseID      string `json:"enterprise_id"`
 	EnterpriseIDCamel string `json:"enterpriseId"`
 
-	// Group / Remark 面板侧的运维标签，导出 ZIP 时会一起带走；导入时若非空则回填。
+	// Group 面板侧的运维标签，导出 ZIP 时会一起带走；导入时若非空则回填。
 	// 不在 cockpit 工具的原生字段里，纯本仓往返用，缺省空。
-	Group  string `json:"group"`
-	Remark string `json:"remark"`
+	Group string `json:"group"`
 }
 
 // importCockpit 接收 cockpit tools 导出的账号文件，批量导入账号到池中。
@@ -182,6 +191,8 @@ func (p *Panel) importCockpit(w http.ResponseWriter, r *http.Request) {
 		if ia.group != "" {
 			p.cfg.Pool.SetGroup(ia.uid, ia.group)
 		}
+		// 备注只从备份写回、且仅在备份带了备注时：同 uid 覆盖时 upsertLocked 只换
+		// 凭证、保留 entry，本地备注/分组原样在；备份里没备注就绝不能把本地清空。
 		if ia.remark != "" {
 			p.cfg.Pool.SetRemark(ia.uid, ia.remark)
 		}
@@ -201,7 +212,30 @@ func (p *Panel) importCockpit(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(view.Nickname) == "" {
 			view.Nickname = acc.Email
 		}
-		if uid == "" || at == "" || rt == "" {
+		// 静态 API Key（ck_/pt_）没有 refresh token、也没有 OAuth 身份：uid 缺省时按
+		// addAPIKey 同一口径从 key 派生 apikey-<id>（resolveAPIKeyUID 在 apikey.go，
+		// 同包）。判据复用 auth.IsAPIKey，避免前缀集合在 panel 与 auth 两处各写一遍。
+		// 普通 OAuth access token 单独出现（有 at 无 rt）无法刷新，仍按缺字段拒掉。
+		staticKey := false
+		if at == "" {
+			skipped++
+			errs = append(errs, fmt.Sprintf("%s: missing required fields (id=%s)", src, acc.ID))
+			continue
+		}
+		if rt == "" {
+			if !(&auth.Auth{AccessToken: at}).IsAPIKey() {
+				skipped++
+				errs = append(errs, fmt.Sprintf("%s: missing required fields (id=%s)", src, acc.ID))
+				continue
+			}
+			derived, err := resolveAPIKeyUID(uid, at)
+			if err != nil {
+				skipped++
+				errs = append(errs, fmt.Sprintf("%s: %v (id=%s)", src, err, acc.ID))
+				continue
+			}
+			uid, staticKey = derived, true
+		} else if uid == "" {
 			skipped++
 			msg := fmt.Sprintf("%s: missing required fields (id=%s)", src, acc.ID)
 			errs = append(errs, msg)
@@ -242,7 +276,9 @@ func (p *Panel) importCockpit(w http.ResponseWriter, r *http.Request) {
 		// expires_at 先统一成毫秒再转秒：批量导出是毫秒，单账号详情导出是秒，
 		// 直接除以 1000 会把秒级值算成 1970 年（账号一进池就是「已过期」）。
 		expiresAt := normalizeExpiresAtMillis(acc.ExpiresAt) / 1000
-		if expiresAt <= 0 {
+		// 静态 Key 无过期时间：与 addAPIKey 同口径留 0，否则面板会显示一个假的
+		// 「访问凭据到期」日期（NeedsRefresh 对 API Key 恒 false，不影响刷新）。
+		if expiresAt <= 0 && !staticKey {
 			expiresAt = time.Now().Add(365 * 24 * time.Hour).Unix()
 		}
 
@@ -254,6 +290,7 @@ func (p *Panel) importCockpit(w http.ResponseWriter, r *http.Request) {
 		if enterpriseID == "" {
 			enterpriseID = strings.TrimSpace(acc.EnterpriseIDCamel)
 		}
+		remark := firstNonEmpty(acc.Remark, acc.Note)
 
 		a := &auth.Auth{
 			AccessToken:  at,
@@ -316,8 +353,11 @@ func (p *Panel) importCockpit(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		ia := importAcct{a: a, src: src, uid: uid, realm: realm, isNew: existing == nil,
-			group: strings.TrimSpace(acc.Group), remark: strings.TrimSpace(acc.Remark)}
-		if existing != nil {
+			group: strings.TrimSpace(acc.Group), remark: remark}
+		// 静态 Key 不参与覆盖求证：它没有 refresh token 可轮换，
+		// VerifySessionByRefresh 只会给「没有判词」（inconclusive），反而把同一份
+		// 导出再导一次卡成 skipped。
+		if existing != nil && !staticKey {
 			toVerify = append(toVerify, ia) // 覆盖要先求证，统一在循环后有界并发地做
 			continue
 		}
@@ -695,6 +735,8 @@ func decodeCockpitOne(raw json.RawMessage) (cockpitAccount, bool) {
 		ExpiresAt    int64  `json:"expiresAt"`
 		Domain       string `json:"domain"`
 		EnterpriseID string `json:"enterpriseId"`
+		Remark       string `json:"remark"`
+		Note         string `json:"note"`
 	}
 	if err := json.Unmarshal(raw, &f); err == nil && (f.AccessToken != "" || f.RefreshToken != "") {
 		a.UID = f.UID
@@ -704,6 +746,7 @@ func decodeCockpitOne(raw json.RawMessage) (cockpitAccount, bool) {
 		a.ExpiresAt = f.ExpiresAt
 		a.Domain = f.Domain
 		a.EnterpriseIDCamel = f.EnterpriseID
+		a.Remark = firstNonEmpty(f.Remark, f.Note)
 		return a, true
 	}
 	var n nestedCockpit
@@ -720,6 +763,15 @@ func decodeCockpitOne(raw json.RawMessage) (cockpitAccount, bool) {
 				Domain:            n.Auth.Domain,
 				ExpiresAt:         firstNonZero(n.Auth.ExpiresAt, n.Auth.ExpiresAt2),
 			}, true
+		}
+	}
+	// 单键 token 兜底：只接受真正的静态 API Key。普通 OAuth access token 单独出现时
+	// 无法刷新，主循环会按「missing required fields」拒掉——不该在这里把它当可用凭据
+	// 放进来，否则池里会多一个只能在过期前用一次的号。
+	if tok := strings.TrimSpace(a.Token); tok != "" {
+		if (&auth.Auth{AccessToken: tok}).IsAPIKey() {
+			a.AccessToken = tok
+			return a, true
 		}
 	}
 	return a, false
