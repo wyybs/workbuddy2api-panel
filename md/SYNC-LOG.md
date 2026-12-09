@@ -10,6 +10,28 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-09 15:02 部署到 192.168.2.22（17 条上线，健康）
+
+- 推送：`origin/local bbafdf9..21b312d`、`origin/main 6716d53..eb900ff`（纯 ff）。
+- 22：`698680b → 21b312d`，走 bundle（92K，`/tmp/wb2.bundle`）；直连未测，按 12-08 口径不依赖它。
+- 备份：配置 **`config.json.bak-20261209-1459`**；镜像回滚点 **`pre-20261209-1459`**。
+- 构建 **1m17s**，容器 `Up (healthy)`。
+- 验证：
+  - 探针 `/healthz`、`/healthz/auth`、`/healthz/proxy`、`/panel/` 全 **200**；
+  - 启动日志 **0 条 WARN / ERROR**；
+  - 新路由带鉴权实测：`POST /panel/api/restriction/release` **200**、`POST /panel/api/accounts/{uid}/remark`
+    未知 uid **404**（路由已注册，鉴权生效）；
+  - 前端已上线：`migrateLocalRemarks`、`function remarkName`、额度扫描控件均在 `/panel/app.js` 与 `/panel/` 里。
+- 🔴 **已知项：配置自动补键失败**——`[config] 补齐新配置项失败（不影响运行）：write config: rename
+  /app/.config.json.xxx /app/config.json: device or resource busy`。根因是 compose 把 `config.json`
+  以**单文件 bind mount** 挂进容器，容器内无法 `rename` 覆盖挂载点（`safefile.WriteKeep` 是
+  temp+rename）。影响：新键（如 `models.merge_aliases_in_usage`）不落盘，但代码默认值等价，行为正确；
+  每次启动会多一条失败日志。**面板保存配置走同一个 `safefile.WriteKeep`，同样会踩这个坑**——这是
+  既有部署形态问题，不是本批引入。根治需把 config.json 改成目录挂载（`./conf:/app/conf` +
+  启动参数指向），属部署改造，未做。
+- 回滚：`docker tag workbuddy2api-panel-wb2api:pre-20261209-1459 workbuddy2api-panel-wb2api:latest`
+  + `docker compose up -d --force-recreate`；或 22 上 `git reset --hard 698680b` 后重建。
+
 ### 2026-12-09 14:58 跟入 17 条（14 实质 + 3 merge），基线 85/36 → 87/36
 
 - 巡检前提：§3 第 0 步并发自检通过——工作区干净，HEAD `bbafdf9`（10:24）距今 4 小时，无并发会话。
