@@ -63,7 +63,7 @@ type cockpitAccount struct {
 	EnterpriseID      string `json:"enterprise_id"`
 	EnterpriseIDCamel string `json:"enterpriseId"`
 
-	// Group 面板侧的运维标签，导出 ZIP 时会一起带走；导入时若非空则回填。
+	// Group 面板分组标签，导出（含 ZIP）时一起带走，导入时非空则回填。
 	// 不在 cockpit 工具的原生字段里，纯本仓往返用，缺省空。
 	Group string `json:"group"`
 }
@@ -186,13 +186,11 @@ func (p *Panel) importCockpit(w http.ResponseWriter, r *http.Request) {
 		}
 		p.cfg.Pool.Add(ia.a)
 		p.cfg.Pool.Revive(ia.uid)
-		// 导出时带走的 group/remark 在这里回填。空值不写：覆盖已有账号时，
-		// 文件里没有标签不该把运维原先设的分组/备注抹掉。
+		// 标签只从备份写回、且仅在备份带了标签时：同 uid 覆盖时 upsertLocked 只换
+		// 凭证、保留 entry，本地备注/分组原样在；备份里没标签就绝不能把本地清空。
 		if ia.group != "" {
 			p.cfg.Pool.SetGroup(ia.uid, ia.group)
 		}
-		// 备注只从备份写回、且仅在备份带了备注时：同 uid 覆盖时 upsertLocked 只换
-		// 凭证、保留 entry，本地备注/分组原样在；备份里没备注就绝不能把本地清空。
 		if ia.remark != "" {
 			p.cfg.Pool.SetRemark(ia.uid, ia.remark)
 		}
@@ -207,42 +205,39 @@ func (p *Panel) importCockpit(w http.ResponseWriter, r *http.Request) {
 		uid := strings.TrimSpace(acc.UID)
 		at := strings.TrimSpace(acc.AccessToken)
 		rt := strings.TrimSpace(acc.RefreshToken)
-		view.UID = uid
-		view.Nickname = acc.Nickname
-		if strings.TrimSpace(view.Nickname) == "" {
-			view.Nickname = acc.Email
-		}
 		// 静态 API Key（ck_/pt_）没有 refresh token、也没有 OAuth 身份：uid 缺省时按
 		// addAPIKey 同一口径从 key 派生 apikey-<id>（resolveAPIKeyUID 在 apikey.go，
 		// 同包）。判据复用 auth.IsAPIKey，避免前缀集合在 panel 与 auth 两处各写一遍。
 		// 普通 OAuth access token 单独出现（有 at 无 rt）无法刷新，仍按缺字段拒掉。
 		staticKey := false
-		if at == "" {
+		reject := func(msg string) {
 			skipped++
-			errs = append(errs, fmt.Sprintf("%s: missing required fields (id=%s)", src, acc.ID))
+			errs = append(errs, msg)
+			view.Error = msg
+			views[i] = view
+		}
+		missing := fmt.Sprintf("%s: missing required fields (id=%s)", src, acc.ID)
+		if at == "" {
+			reject(missing)
 			continue
 		}
 		if rt == "" {
 			if !(&auth.Auth{AccessToken: at}).IsAPIKey() {
-				skipped++
-				errs = append(errs, fmt.Sprintf("%s: missing required fields (id=%s)", src, acc.ID))
+				reject(missing)
 				continue
 			}
 			derived, err := resolveAPIKeyUID(uid, at)
 			if err != nil {
-				skipped++
-				errs = append(errs, fmt.Sprintf("%s: %v (id=%s)", src, err, acc.ID))
+				reject(fmt.Sprintf("%s: %v (id=%s)", src, err, acc.ID))
 				continue
 			}
 			uid, staticKey = derived, true
 		} else if uid == "" {
-			skipped++
-			msg := fmt.Sprintf("%s: missing required fields (id=%s)", src, acc.ID)
-			errs = append(errs, msg)
-			view.Error = msg
-			views[i] = view
+			reject(missing)
 			continue
 		}
+		view.UID = uid
+		view.Nickname = firstNonEmpty(acc.Nickname, acc.Email)
 		if !validImportUID(uid) {
 			skipped++
 			msg := fmt.Sprintf("%s: invalid uid (id=%s)", src, acc.ID)
@@ -492,9 +487,9 @@ type importAcct struct {
 	src, uid string
 	realm    string
 	isNew    bool // 池里原先没有：导入后启动新号任务
-	// group / remark 随导出文件带来的管理标签（导出侧会写）。空 = 文件里没有，
-	// 覆盖已有账号时保持池里原值不动。
-	group, remark string
+	// 备份里带来的管理标签（空 = 备份没带，覆盖时不动本地原值）。
+	group  string
+	remark string
 }
 
 // importVerifyConcurrency 覆盖前求证（每号一次 refresh）的并发上限：串行时几百个已有号要等几十分钟，
@@ -837,8 +832,8 @@ type exportAccount struct {
 //
 // 两个边界：
 //   - 这是**凭证转储**（含 refresh_token），只该发给可信的人；面板本身的 api_key 闸是唯一门槛。
-//   - 不含运行态（暂停 / 禁用）：那些在 state.json 里，不跟着凭证走；group / remark
-//     是纯管理标签，跟着走是为了迁移后不用重新分拣。
+//   - 含备注与分组（运维手写的标签，跨实例迁移时跟着走），但**不含**其余运行态（暂停 / 禁用）：
+//     那些在 state.json 里，不跟着凭证走，所以导出再导入不会把「已被限流的号」一起带过去。
 func (p *Panel) accountsExport(w http.ResponseWriter, r *http.Request) {
 	auths, err := auth.LoadDir(p.cfg.AuthDir)
 	if err != nil {
@@ -891,7 +886,8 @@ func (p *Panel) accountsExport(w http.ResponseWriter, r *http.Request) {
 			RefreshToken: a.RefreshTokenValue(),
 			ExpiresAt:    a.ExpiresAt,
 		}
-		// Pool 可能是 nil（只做凭证文件的工具化用法），标签是锦上添花，取不到就算了。
+		// 标签在池里（state.json），不在凭证文件里；池为 nil 时（只做凭证转储的调用方）
+		// 退化为不带标签，而不是 panic。
 		if p.cfg.Pool != nil {
 			if st, ok := p.cfg.Pool.Status(a.UID); ok {
 				item.Group = st.Group

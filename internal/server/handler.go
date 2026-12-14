@@ -3077,6 +3077,64 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 					st.outcome = reqlog.OutcomeInterrupted
 					return
 				}
+				// 流内业务/额度错误帧（HTTP 200 内嵌，见 upstream.StreamFrameError）：
+				// 聚合体没有任何正文/推理/工具调用，客户端一个字节都没收到，这次尝试
+				// 对客户端无痕——按首帧否决同口径处置账号并换号，而不是把 200 空成功
+				// 写回去（修复前额度错误被静默吞掉，账号不罚也不换）。
+				var fe *upstream.StreamFrameError
+				if errors.As(aerr, &fe) {
+					kind := fe.Kind()
+					st.status = http.StatusServiceUnavailable
+					st.outcome = reqlog.OutcomeStreamError
+					if kind == upstream.ErrContentBlocked {
+						h.rescue.forget(rescueKeyOf())
+						rescueInvalidated = true
+					}
+					if _, requestLevel := requestErrorCodes[kind]; requestLevel {
+						// 请求级错误与账号无关：只释放租约、不解绑会话，
+						// 与 HTTP ≥400 / 首帧否决路径同口径。
+						failKeepBinding(acct.UID)
+					} else {
+						fail(acct.UID)
+					}
+					if code, ok := requestErrorCodes[kind]; ok {
+						log.Printf("WARN: [server] sync acct=%s model=%s: request-level error frame kind=%s payload=%s (not rotating)",
+							logfmt.Label(acct.UID, acct.Nickname), bareModel, kind, logfmt.Truncate(fe.Payload, 200))
+						writeOpenAIErrorHint(w, http.StatusBadRequest, code, fe.Payload,
+							h.hintOf(kind, fe.Payload, bareModel, reqHasImage, nil))
+						st.status = http.StatusBadRequest
+						st.outcome = reqlog.OutcomeHTTPError
+						return
+					}
+					// 与 HTTP ≥400 路径同口径：模型级冷却按本轮实际出站的模型记账。
+					h.applyErrorPolicy(acct.UID, kind, fe.Payload, curModel, nil)
+					if kind == upstream.ErrSoftRate {
+						source := ratelimit.LimitSourceUpstream429
+						code := 429
+						if upstream.IsModelRateLimit(fe.Payload) {
+							source, code = ratelimit.LimitSourceUpstream6004, 6004
+						}
+						resetAt, _ := upstream.ParseRateReset(fe.Payload)
+						h.recordUpstreamLimitEvent(realm, acct.UID, curModel, source, code, fe.Payload, resetAt)
+					}
+					if kind == upstream.ErrSoftRate && upstream.IsModelRateLimit(fe.Payload) &&
+						!upstream.IsModelBusy(fe.Payload) && curModel == "deepseek-v4.1-flash" && tryPoolQuotaFallback(fallbackTo()) {
+						i--
+						continue
+					}
+					lastErr = &upstream.Error{Kind: kind, Msg: fe.Payload}
+					log.Printf("WARN: [server] sync acct=%s model=%s: upstream error frame kind=%s payload=%s (rotating)",
+						logfmt.Label(acct.UID, acct.Nickname), bareModel, kind, logfmt.Truncate(fe.Payload, 200))
+					// 11140 风控限制与 HTTP / 首帧否决路径同口径：就地停手，
+					// 不把下一个号也送进去。
+					if h.noteRestriction(acct, kind, fe.Payload) {
+						break
+					}
+					if !rotateBackoff(i, r.Context()) {
+						break // ctx 取消：终止轮转（流内错误帧换号退避）
+					}
+					continue
+				}
 				// 上游流解析失败：客户端还没看到任何输出，回 502 并告知原因。
 				// 与流式空流那条 WARN 对称——此前这条只写响应不落日志，运维侧只能看到
 				// 一行 sync 502，无从判断是上游空体还是别的（同一失败在流式路径有 WARN）。
@@ -3085,64 +3143,6 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 				st.status = http.StatusBadGateway
 				st.outcome = reqlog.OutcomeHTTPError
 				return
-			}
-			// 流内业务/额度错误帧（HTTP 200 内嵌，见 upstream.StreamFrameError）：
-			// 聚合体没有任何正文/推理/工具调用，客户端一个字节都没收到，这次尝试
-			// 对客户端无痕——按首帧否决同口径处置账号并换号，而不是把 200 空成功
-			// 写回去（修复前额度错误被静默吞掉，账号不罚也不换）。
-			var fe *upstream.StreamFrameError
-			if errors.As(aerr, &fe) {
-				kind := fe.Kind()
-				st.status = http.StatusServiceUnavailable
-				st.outcome = reqlog.OutcomeStreamError
-				if kind == upstream.ErrContentBlocked {
-					h.rescue.forget(rescueKeyOf())
-					rescueInvalidated = true
-				}
-				if _, requestLevel := requestErrorCodes[kind]; requestLevel {
-					// 请求级错误与账号无关：只释放租约、不解绑会话，
-					// 与 HTTP ≥400 / 首帧否决路径同口径。
-					failKeepBinding(acct.UID)
-				} else {
-					fail(acct.UID)
-				}
-				if code, ok := requestErrorCodes[kind]; ok {
-					log.Printf("WARN: [server] sync acct=%s model=%s: request-level error frame kind=%s payload=%s (not rotating)",
-						logfmt.Label(acct.UID, acct.Nickname), bareModel, kind, logfmt.Truncate(fe.Payload, 200))
-					writeOpenAIErrorHint(w, http.StatusBadRequest, code, fe.Payload,
-						h.hintOf(kind, fe.Payload, bareModel, reqHasImage, nil))
-					st.status = http.StatusBadRequest
-					st.outcome = reqlog.OutcomeHTTPError
-					return
-				}
-				// 与 HTTP ≥400 路径同口径：模型级冷却按本轮实际出站的模型记账。
-				h.applyErrorPolicy(acct.UID, kind, fe.Payload, curModel, nil)
-				if kind == upstream.ErrSoftRate {
-					source := ratelimit.LimitSourceUpstream429
-					code := 429
-					if upstream.IsModelRateLimit(fe.Payload) {
-						source, code = ratelimit.LimitSourceUpstream6004, 6004
-					}
-					resetAt, _ := upstream.ParseRateReset(fe.Payload)
-					h.recordUpstreamLimitEvent(realm, acct.UID, curModel, source, code, fe.Payload, resetAt)
-				}
-				if kind == upstream.ErrSoftRate && upstream.IsModelRateLimit(fe.Payload) &&
-					!upstream.IsModelBusy(fe.Payload) && curModel == "deepseek-v4.1-flash" && tryPoolQuotaFallback(fallbackTo()) {
-					i--
-					continue
-				}
-				lastErr = &upstream.Error{Kind: kind, Msg: fe.Payload}
-				log.Printf("WARN: [server] sync acct=%s model=%s: upstream error frame kind=%s payload=%s (rotating)",
-					logfmt.Label(acct.UID, acct.Nickname), bareModel, kind, logfmt.Truncate(fe.Payload, 200))
-				// 11140 风控限制与 HTTP / 首帧否决路径同口径：就地停手，
-				// 不把下一个号也送进去。
-				if h.noteRestriction(acct, kind, fe.Payload) {
-					break
-				}
-				if !rotateBackoff(i, r.Context()) {
-					break // ctx 取消：终止轮转（流内错误帧换号退避）
-				}
-				continue
 			}
 		}
 		// 空截断救援（见 starved.go）：额度被思考吃光、正文零字节。非流式这一侧

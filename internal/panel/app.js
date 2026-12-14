@@ -4801,11 +4801,14 @@ function renderExpirySnapshot(d) {
   // 冻结组单列在表尾，默认收起：标题说明「不可消耗 + 数据停在禁用前」，行内保留日期与金额。
   const frozenHtml = frozenRows.length
     ? '<tr class="pk-group-summary"><td colspan="5">' +
-      '<button type="button" class="pk-group-toggle" data-exp-frozen="' + frozenRows.length +
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+      '<button type="button" class="pk-group-toggle" style="width:auto" data-exp-frozen="' + frozenRows.length +
       '" aria-expanded="false"><span data-exp-frozen-lb>另有 ' + frozenRows.length +
       ' 个不可消耗账号（已禁用 / 已暂停），展开</span></button>' +
-      '<span class="exp-est" style="border-bottom:0;cursor:default;margin-left:8px" ' +
+      // .exp-est 的样式只挂在 .exp-first 下，这里在分组行里，颜色与字号得自带。
+      '<span class="exp-est" style="font-size:11px;color:var(--ink-3);cursor:default" ' +
       'title="余额后台刷新会跳过禁用账号，这些行停在最后一次成功刷新">积分无法消耗，不计入合计与日均；重新登录 / 解禁后可在到期前使用</span>' +
+      '</div>' +
       '</td></tr>' + frozenRows.map(r => rowOf(r, true)).join('')
     : '';
   $('expBody').innerHTML = usableHtml + frozenHtml;
