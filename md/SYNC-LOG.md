@@ -10,6 +10,20 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-14 14:19 部署到 192.168.2.22（34 条上线，健康）
+
+- 推送：`origin/local d95d36a..7a90adb`、`origin/main eb900ff..6cc1616`（纯 ff）。
+- 22：`21b312d → 7a90adb`（bundle 306K）；配置备份 **`config.json.bak-20261214-1417`**，
+  镜像回滚点 **`pre-20261214-1417`**；构建 **1m30s**。
+- 验证：容器 `Up (healthy)`；`/healthz`、`/healthz/auth`、`/healthz/proxy`、`/panel/` 全 **200**；
+  启动日志 **0 条 WARN/ERROR**，且重建后首分钟已有正常请求（`200 stream`、`cache=99%`）。
+- 新路由带鉴权实测：`restriction/release` **200**、`agent_config` **200**、`usage/conversations` **200**、
+  `accounts/transfer/backups` **200**、`/v1/responses/x` **404**（未知 id，路由在）。
+- 前端已上线：`agent_config` 2 处 + 导航「接入」3 处、`exp-frozen` 5 处、`migrateLocalRemarks` 2 处。
+- ⚠️ 已知项复现：`补齐新配置项失败 … rename … device or resource busy` **1 条**（单文件 bind mount，
+  同 12-09 结论，不影响运行）。
+- `data/state.json` 尚无 `remark` 字段——老大还没点面板里的「上传本机旧备注」，数据未迁移，不丢。
+
 ### 2026-12-14 14:13 跟入 34 条（5 天积压 64 条，跳过 agents 消融链 8 条），基线 87/36 → 92/40
 
 - 巡检前提：§3 第 0 步通过——工作区干净，HEAD `d95d36a`（12-09 15:03）距今 5 天，无并发会话。
