@@ -10,6 +10,37 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-14 14:13 跟入 34 条（5 天积压 64 条，跳过 agents 消融链 8 条），基线 87/36 → 92/40
+
+- 巡检前提：§3 第 0 步通过——工作区干净，HEAD `d95d36a`（12-09 15:03）距今 5 天，无并发会话。
+- 上游 `eb900ff → 6cc1616`（巡检自动 ff main），**64 条**（42 实质 + 22 merge），
+  113 文件 **+10733 / −2646**。22 条 merge 的第二父链各只有 1 个提交、且都在实质列表里，跳过不丢内容。
+- **不跟 8 条**：`fee63d7` `dbc2f1d` `d520bc9` `1ca5808` `704eef0` `43de4de` `c185147` `7ce21b8`
+  （agents 文本消融链，末尾 `7ce21b8` 整段 revert；`git diff 442d190 7ce21b8` 为空 = 净效果为零）。
+- 回滚 tag：**`pre-sync-20261214-140210`**（= `d95d36a`）。
+- 搬入 **34 条 `port:` + 1 条合并修正**：
+  - 指纹跟版：`37b0a1c` CN 5.12.3、`0809310` 国际版 5.12.4、`5cb2252` 对拍门禁版本族；
+  - 请求路径：`2c2bc05`（含 11-128 同号重发/错误帧换号/静态 Key 导入）、`2270299` 额度窗口 429 只停自家、`ffaf915` renew_dead；
+  - 有状态 responses、导入导出 ZIP、客户端接入页、会话成本归集、按模型清冷却、积分预算三件套、
+    `models.routes`、伪流式、出站间隔、CORS 收紧、CN 换域默认关——路由新增 9 条（面板 5 / 服务端 4）。
+- 🔴 **5 处冲突，全部手工合并**（autobot 提交彼此基线交错导致）：
+  1. `handler_test.go`（`9424275`）：HEAD/上游各一段测试，重复的是 `if/t.Errorf` 收尾 → 保留两侧，补 `}` `}`；
+  2. `handler.go`（`b69cdab`）：上游把一段「解析失败」**上下文**误塞进冲突 → 删重复 8 行；`err` 改 `aerr`（本侧该函数已改名）；
+  3. `import.go`（`47238f2`）：HEAD 是 ZIP 新导出（#362/#373），上游是旧版 remark → 留 HEAD 结构 + 上游 `staticKey` 逻辑；
+     结构体两个 `Remark` 字段删一个、`ia :=` 重复声明删一行；
+  4/5. `import_preview_test.go` / `frontend_test.go`（`8e2ff9d`）：同一位置插两个测试函数 → 按「head + 公共段 + up + 公共段」重建两函数。
+- 🔴 **合并取舍会偏语义，必须用差集复核**：首次合并后 `git diff main..local` 剩 7 个文件，其中 `handler.go`
+  的错误帧块被我放到 `if aerr != nil` **外层**——上游是内层，顺序决定「先换号还是先回 502」，属实质偏差。
+  处置：`git checkout main -- app.js import.go import_preview_test.go handler.go` 四个文件整体对齐，
+  提交 `e149fa2 port: 合并修正…`。**判据固定为：`git diff main..local -- '*.go' '*.js' '*.html'` 收敛到只剩
+  `bodylimit.go` + 两个测试**，否则就是合并错了。
+- 校验：`go build ./...` / `go vet`（panel+server）通过；`node --check internal/panel/app.js` 通过；
+  路由 **92 / 40 / 12**，双向差集（`comm -23` / `comm -13`）均空；`go test ./...` **33 包 ok + 1 no test files，0 FAIL**；
+  代码层差异仅 `bodylimit.go`（gzip + 二次封装剥离，+285 / −3），本批未碰。
+- 行为变化（部署后须知）：① 面板「测试」改真调一次 Read，会消耗额度；② CORS 的 `null`/`file://`
+  仅启用 API Key 时放行（本仓开着 key，不受影响）；③ `budget.daily_credit_limit=0`、
+  `reserve_credits_soft=0`、`min_dispatch_jitter` 空 = 三个新开关默认关，行为零变化。
+
 ### 2026-12-09 15:02 部署到 192.168.2.22（17 条上线，健康）
 
 - 推送：`origin/local bbafdf9..21b312d`、`origin/main 6716d53..eb900ff`（纯 ff）。
