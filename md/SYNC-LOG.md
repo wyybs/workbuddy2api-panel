@@ -10,6 +10,19 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-16 15:20 巡检并跟入 22 条中的 16 条（基线 92/40 不变）
+
+- 巡检前提：§3 第 0 步通过——工作区干净，HEAD `157d32d`（12-14 14:19），无并发会话。
+- 上游 `6cc1616 → f9e1a25`（巡检时 `main` 已 ff）：22 条（16 实质 + 6 merge），相对 `6cc1616` 为 56 文件 **+2904 / −445**。
+- merge 6 条不单独搬：`7d14348`（→`04d7ef6`）、`336a9fd`（→`efa0039`）、`edcd430`（→`44f8f3d`）、`807295f`（→`c00df85`）、`faaaecd`（→`4eddf46`）、`6d8f84d`（→`8bc1881`）。
+- 回滚 tag：**`pre-sync-20261216-151659`**（= `157d32d`）。
+- 搬入 16 条 `port:`（保留 `(cherry picked from commit …)` 溯源）：
+  - 面板：多选 + 批量暂停/恢复选号 +「只留已选，其余暂停」（`ce022a0`）、到期提醒三档（`069a86f`）、状态筛选「已暂停选号」（`dffb2ff`）、PR #384 合入口径修正（`0f7e3ff`）、分组筛选空池守卫（`1d5ffd0`）、主题按钮三态（`19444c4`）、状态色条左移（`53abc39`）、启用国际版签到（`b308de5`）；
+  - 上游/服务端：CN 指纹 5.13.1（`cd22a6a`）、国际版指纹 5.12.5（`717b93d`）、出站 prompt 双向脱敏（`ff4ed2e`）、余额聚合只统计积分包（`64b6fae`）、国际版明细同样按 CapacityUnit 过滤（`2c6f0c6`）、终态 SSE 中断记流失败（`dfa8a6f`）、吸收 hub 改动（`d682064`）、目录与路由不同步的媒体模型不再露出（`d9c318b`）。
+- 冲突 1 处（`c00df85`，3 文件 `internal/panel/{app.js,frontend_test.go,accounts_state_csv_test.go}`）：PR #386 提交基线早于 #384/#385 合入；按「上游 `807295f` 合并后内容回退 `25d2f84`」取并集（#384 + #385 + #386，不含后续 #384 口径修正，修正由 `0f7e3ff` 单独搬入）。
+- 收窄判定：**零收窄** —— 面板路由 92、服务端路由 40、`NormalizeAllowedModels` 12 与上游一致；新配置键 `upstream.model_idle_timeout_seconds`、`features.redact_enabled`（默认 false）、`redact_words`、`redact_allow`。
+- 校验：`main..local` 树差 = 同步前本地 fork 专有集合（14 文件 +2179/−21，仅 `Dockerfile` / `docker-compose.yml` / `README*` / `internal/server/bodylimit*` / `md/*` / `.fork-sync.*` / `sync-upstream.cmd.disabled`），代码层与上游持平；`node --check internal/panel/app.js` 通过。
+
 ### 2026-12-14 14:19 部署到 192.168.2.22（34 条上线，健康）
 
 - 推送：`origin/local d95d36a..7a90adb`、`origin/main eb900ff..6cc1616`（纯 ff）。
