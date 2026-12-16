@@ -10,6 +10,14 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-16 15:31 部署到 192.168.2.22（16 条上线，健康）
+
+- 推送：`origin/local 157d32d..01802d4`（16 条 `port:` + 2 条 `docs(sync):`）、`origin/main 6cc1616..f9e1a25`（纯 ff）。
+- 22：`7a90adb → 01802d4`（`git merge --ff-only origin/local`，18 条）；配置备份 **`config.json.bak-20261216-1527`**，镜像回滚点 **`pre-20261216-1527`**（`f40a463c30b4`）；`docker compose up -d --build` 成功。
+- 验证：容器 `Up (healthy)`；`/healthz`、`/healthz/auth`、`/healthz/proxy`、`/panel/` 全 **200**；重建后 4 分钟 `WARN|ERROR` **0 条**；正常请求流已恢复（`200 stream`）。
+- 前端已上线：`app.js` 命中 `data-acc-sel` 2 / `syncAccSelBar` 3 / `已暂停选号` 3 / `applyGroupToggle` 6 / `redact_enabled` 2；`index.html` 命中 `accSelBar` / `redact_enabled` / `btnTheme`。
+- 回滚：`docker tag workbuddy2api-panel-wb2api:pre-20261216-1527 workbuddy2api-panel-wb2api:latest` + `docker compose up -d --force-recreate`；或服务器 `git reset --hard 7a90adb` 后重建。
+
 ### 2026-12-16 15:20 巡检并跟入 22 条中的 16 条（基线 92/40 不变）
 
 - 巡检前提：§3 第 0 步通过——工作区干净，HEAD `157d32d`（12-14 14:19），无并发会话。
