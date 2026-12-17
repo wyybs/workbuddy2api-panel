@@ -24,8 +24,8 @@
 
 | 能力 | 基线值 | 怎么量 |
 |---|---|---|
-| 面板路由数 | 85 | `grep -rhoE 'HandleFunc\("' internal/panel \| wc -l` |
-| 服务端路由数 | 36 | `grep -rhoE 'HandleFunc\("' internal/server \| wc -l` |
+| 面板路由数 | 92 | `grep -rhoE 'HandleFunc\("' internal/panel \| wc -l` |
+| 服务端路由数 | 40 | `grep -rhoE 'HandleFunc\("' internal/server \| wc -l` |
 | 模型白名单逻辑 | 存在 `NormalizeAllowedModels` | `grep -rn NormalizeAllowedModels internal/livecfg` |
 | 账号池选号链路 | `pick.go` / `cooldown.go` / `plan.go` 均在 | `ls internal/pool` |
 
@@ -64,6 +64,8 @@
 > 出站连接池按账号凭据隔离（`conn_pool_per_credential` **默认开**）、会话绑定改 MRU 候选列表、
 > 按模型首字节超时、`models.bare_realm` 三档（默认零变化）。新增 12 个配置键，
 > `quota_scan_enabled` 默认 **false**（真计费请求，需显式 opt-in）。
+> → **87 / 36**（2026-12-09，随上游跟入 17 条，零收窄；面板 +2）
+> → **92 / 40**（2026-12-14，随上游跟入 34 条，零收窄；面板 +5、服务端 +4）
 >
 > ⚠️ 计数口径是**出现次数**（含测试文件里的 httptest mux），不能单看数字判收窄。
 > 判「有没有被砍能力」用路由集合差集：
@@ -101,6 +103,20 @@ git grep -n misakano7545 -- '*.go' 'go.mod'   # 只允许出现在 module 路径
 # 5. 推远端（两个分支都要推，少一个 fork 首页就会显示「上游没更新」）
 git push origin local
 git push origin main        # 纯镜像 ff，不产生提交
+
+# 6. 同步 22（每次跟入后必做，不再等单独吩咐；服务器路径固定）
+#    先备份配置、打镜像回滚点，再重建；配置只备份不读值
+ssh -i ~/.ssh/id_wb_222 root@192.168.2.22 '
+  set -e
+  cd /home/appsrv/workbuddy2api-panel
+  git fetch origin && git merge --ff-only origin/local
+  ts=$(date +%Y%m%d-%H%M)
+  cp -a config.json config.json.bak-$ts
+  docker tag workbuddy2api-panel-wb2api:latest workbuddy2api-panel-wb2api:pre-$ts
+  docker compose up -d --build
+'
+# 验证：容器 healthy；/healthz、/healthz/auth、/healthz/proxy、/panel/ 全 200；WARN|ERROR 0
+# 部署结果追加进 md/SYNC-LOG.md 并 push origin local，再让 22 ff 到这条 docs 提交
 ```
 
 ### 3.1 推不上去 / fetch 卡住时（代理失效）
@@ -217,10 +233,12 @@ dns:
 - [ ] 动手前做过并发自检（§3 第 0 步）：HEAD 最近提交在 15 分钟内时，已先 `fetch` + 对齐远端
 - [ ] `go build ./...` 通过
 - [ ] `go test ./...` 通过（442 个测试文件，慢是正常的）
-- [ ] 路由计数回到 85 / 36
+- [ ] 路由计数回到 92 / 40
 - [ ] `go.mod` 的 module 路径仍是我们 fork 的（若上游改名需评估）
 - [ ] `md/SYNC-LOG.md` 已追加一条，含回滚 tag
 - [ ] `origin/local` 与 `origin/main` 均已推送（`main` 只允许 ff；用 `git ls-remote` 复核，别看 fork 页面）
+- [ ] 22 已 `git merge --ff-only origin/local` 并重建：配置备份 `config.json.bak-<时间>`、镜像回滚点 `pre-<时间>` 已打
+- [ ] 22 验证通过：容器 healthy、`/healthz` / `/healthz/auth` / `/healthz/proxy` / `/panel/` 全 200、启动后 `WARN|ERROR` 0，结果已写进 `md/SYNC-LOG.md`
 
 > ⚠️ **子进程用例与 Agent 沙箱**：`internal/panel` 的前端用例要 fork `node.exe`，`internal/updater`
 > 的集成用例要 fork 临时编出来的 `test.test.exe`。沙箱策略收紧时它们会整批报
