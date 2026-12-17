@@ -10,6 +10,15 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-17 14:52 部署到 192.168.2.22（4 条上线，健康）
+
+- 推送：`origin/local 597b755..53f5f7d`（`597b755` 同步记录 + `53f5f7d` 部署约定/基线校正）；`origin/main` 已到 `6acb9fa`（上一轮推送）。
+- 22：`b94e7fc → 53f5f7d`（`git merge --ff-only origin/local`，6 条：4 port + 2 docs）；配置备份 **`config.json.bak-20261217-1450`**，镜像回滚点 **`pre-20261217-1450`**（`7aec4245e2f4`）；`docker compose up -d --build` 成功。
+- 验证：容器 `Up (healthy)`；`/healthz`、`/healthz/auth`、`/healthz/proxy`、`/panel/` 全 **200**；重建后 4 分钟 `WARN|ERROR` **0 条**；正常请求流已恢复（`200 stream`）。
+- 前端已上线：`app.js` 命中 `eventFilterEffort` 6 / `eventEffortOff` 5 / `关闭思考` 3；`index.html` 命中 `eventFilterEffort` 2。
+- SYNC-GUIDE 新增 §3 第 6 步「同步 22（每次跟入后必做）」与 §4 两条校验项；能力基线表与校验项计数从 85 / 36 校正为 92 / 40（补 87/36、92/40 两行变更史）。
+- 回滚：`docker tag workbuddy2api-panel-wb2api:pre-20261217-1450 workbuddy2api-panel-wb2api:latest` + `docker compose up -d --force-recreate`；或服务器 `git reset --hard b94e7fc` 后重建。
+
 ### 2026-12-17 14:44 巡检并跟入 4 条（基线 92/40 不变）
 
 - 巡检前提：§3 第 0 步通过——工作区干净，HEAD `b94e7fc`（12-16 15:31），无并发会话。
