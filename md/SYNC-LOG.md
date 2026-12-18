@@ -10,6 +10,18 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-18 14:37 巡检并跟入 3 条（基线 92/40 不变）
+
+- 巡检前提：§3 第 0 步通过——工作区干净，HEAD `bbc1c2b`（12-17 14:53），无并发会话。
+- 上游 `6acb9fa → 8b4682e`（巡检时 `main` 已 ff）：3 条（无 merge），相对 `6acb9fa` 为 14 文件 **+359 / −10**。
+- 回滚 tag：**`pre-sync-20261218-143605`**（= `bbc1c2b`）。
+- 搬入 3 条 `port:`（保留 `(cherry picked from commit …)` 溯源）：
+  - `ce61b8f` 托管 web_search 加开关 `features.hosted_web_search_enabled`（缺省 true，热生效；← `13f2f63`）；
+  - `c7f399d` 面板清空 `update_proxy` / `update_mirror` 保存即生效（← `f234340`）；
+  - `fce8f2d` 额度池使用率告警 `rule=pool_pct_high`（`alerting.pool_pct_threshold` 缺省 0 = 关、`pool_pct_models`；飞书/Lark webhook 转 text；← `8b4682e`）。
+- 收窄判定：**零收窄** —— 面板路由 92、服务端路由 40、`NormalizeAllowedModels` 12 与上游一致；新增配置键 `features.hosted_web_search_enabled`（默认 true）、`alerting.pool_pct_threshold`（默认 0）、`alerting.pool_pct_models`（默认空）。
+- 校验：`main..local` 树差 = 本地 fork 专有集合（14 文件，与同步前同一集合）；`node --check internal/panel/app.js` 通过，10 个改动 Go 文件 `gofmt -e` 解析通过。
+
 ### 2026-12-17 14:52 部署到 192.168.2.22（4 条上线，健康）
 
 - 推送：`origin/local 597b755..53f5f7d`（`597b755` 同步记录 + `53f5f7d` 部署约定/基线校正）；`origin/main` 已到 `6acb9fa`（上一轮推送）。
