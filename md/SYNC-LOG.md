@@ -10,6 +10,14 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-18 14:44 部署到 192.168.2.22（3 条上线，健康）
+
+- 推送：`origin/local bbc1c2b..844accf`（3 port + 1 docs）、`origin/main 6acb9fa..8b4682e`（纯 ff）。
+- 22：`bbc1c2b → 844accf`。服务器直连 GitHub fetch 报 `GnuTLS recv error (-110)` 一次（同 §3.1 的时通时断），改走 bundle 兜底：本机 `git bundle create bbc1c2b..local`（15K）→ `scp` → 服务器 `git fetch /tmp/wb2.bundle local && git merge --ff-only FETCH_HEAD`，一次成功；配置备份 **`config.json.bak-20261218-1438`**，镜像回滚点 **`pre-20261218-1438`**（`17cdbf83d3de`）；`docker compose up -d --build` 成功。
+- 验证：容器 `Up (healthy)`；`/healthz`、`/healthz/auth`、`/healthz/proxy`、`/panel/` 全 **200**；上线 40 分钟 `WARN|ERROR` **0 条**；正常请求流已恢复（`200 stream`）。
+- 前端已上线：`app.js` 命中 `hosted_web_search_enabled` 2 / `update_proxy` 4 / `CLEARABLE_CFG` 3；`index.html` 命中 `hosted_web_search_enabled` 1。
+- 回滚：`docker tag workbuddy2api-panel-wb2api:pre-20261218-1438 workbuddy2api-panel-wb2api:latest` + `docker compose up -d --force-recreate`；或服务器 `git reset --hard bbc1c2b` 后重建。
+
 ### 2026-12-18 14:37 巡检并跟入 3 条（基线 92/40 不变）
 
 - 巡检前提：§3 第 0 步通过——工作区干净，HEAD `bbc1c2b`（12-17 14:53），无并发会话。
