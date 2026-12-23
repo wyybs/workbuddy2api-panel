@@ -10,6 +10,14 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-23 13:31 部署到 192.168.2.22（49 条上线，健康）
+
+- 推送：`origin/local 63f7169..d382430`（48 条 `port:` + 1 条 `docs(sync):`）、`origin/main 8b4682e..22afd9d`（纯 ff）。
+- 22：`63f7169 → d382430`（49 条）。服务器直连 fetch 再次 `GnuTLS recv error (-110)`，按 §3.1 改走 bundle（260K）一次成功；配置备份 **`config.json.bak-20261223-1329`**，镜像回滚点 **`pre-20261223-1329`**（`65dfc6a4a173`）；`docker compose up -d --build` 成功。
+- 验证：容器 `Up (healthy)`；`/healthz`、`/healthz/auth`、`/healthz/proxy`、`/panel/` 全 **200**；新路由 `GET /codex/models` 回 **401**（路由在、鉴权生效）；上线后 `WARN|ERROR` **0 条**；正常请求流已恢复（`200 stream`）。
+- 前端已上线：`index.html` 命中 `nav-collapse` 22 / `expiring_today_first` 1 / `tts_enabled` 1（侧栏收起、到期清仓、语音开关均已到线上）。
+- 回滚：`docker tag workbuddy2api-panel-wb2api:pre-20261223-1329 workbuddy2api-panel-wb2api:latest` + `docker compose up -d --force-recreate`；或服务器 `git reset --hard 63f7169` 后重建。
+
 ### 2026-12-23 13:22 巡检并跟入 63 条（基线 92/41，零收窄）
 
 - 巡检前提：§3 第 0 步通过——工作区干净，HEAD `63f7169`（12-18 15:24），无并发会话。
