@@ -10,6 +10,16 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-23 13:22 巡检并跟入 63 条（基线 92/41，零收窄）
+
+- 巡检前提：§3 第 0 步通过——工作区干净，HEAD `63f7169`（12-18 15:24），无并发会话。
+- 上游 `8b4682e → 22afd9d`（巡检时 `main` 已 ff，5 天积压 63 条；上游新 tag `v2026.12.19.1002`）：10 条 merge + 53 条实质，其中 3 对同补丁重复副本（patch-id 相同：`50190180≡1bbdeb14`、`5749e677≡f67a1af0`、`6fc4b773≡427afd8e`）只取一条。
+- 搬法：实质提交逐条 `cherry-pick`；带手工冲突解的 merge 用 `-m 1` 取合并结果（如 PR #315 的 `1e795f8`、#408/#410/#416/#421/#422/#424/#425），其 side-branch 提交不再单独搬；`84771c5`/`7fe4ea5` 两个空 merge（内容已由重复副本带入）跳过。
+- 回滚 tag：**`pre-sync-20261223-131858`**（= `63f7169`）。
+- 净搬入 48 条 `port:`，主题：PR #315 toolonly 开关（默认 true）+ SendToUser 豁免；面板观测/体验系列（单位切换、在途上限着色、吐字速率折线、侧栏收起、模型 ID 复制按钮等）；到期清仓硬路由 1~7 日窗口与模型规则页到期联动（默认 false）；服务端 11133/11153/粘性重解析/断流 error 帧/413 统一/首片无 name 工具调用等修复；state 落盘写侧互斥与面板跨站写闸；Responses 兜底与付费变体去重；新增 `GET /codex/models`；`panel.path` 可配置（默认 /panel）。
+- 收窄判定：**零收窄** —— 面板路由 92、服务端路由 **41**（新增 `GET /codex/models`），路由集合差集双向为空；`NormalizeAllowedModels` 12；`pick/cooldown/plan` 均在。新增配置键：`features.toolonly_enabled`（默认 true）、`pool.expiring_today_first`（默认 false）/`expiring_first_days`（默认 1）、`panel.path`（默认 /panel）、`server.head_keepalive`、`schedule.task_sweep_enabled/minutes`；根路径 302 被上游当天加又当天移除，净效果为零。
+- 校验：`main..local` 树差 = 本地 fork 专有集合（14 文件，与同步前同一集合）；`node --check internal/panel/app.js` 通过；95 个改动 Go 文件 `gofmt -e` 全部解析通过。
+
 ### 2026-12-18 14:44 部署到 192.168.2.22（3 条上线，健康）
 
 - 推送：`origin/local bbc1c2b..844accf`（3 port + 1 docs）、`origin/main 6acb9fa..8b4682e`（纯 ff）。
