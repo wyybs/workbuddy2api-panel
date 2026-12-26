@@ -10,6 +10,22 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-26 14:05 部署到 192.168.2.22（15 条上线；⚠️ 8 个账号待重登，健康检查 503）
+
+- 推送：`origin/local 3127e23..784eccf`、`origin/main 22afd9d..bcf702a`（纯 ff）。
+- 22：`3127e23 → 784eccf`；本次 `git fetch origin` 直连成功；配置备份 **`config.json.bak-20261226-1403`**、
+  镜像回滚点 **`pre-20261226-1403`**；构建 **1m42s**（wireguard / gvisor / wintun 新依赖随构建拉取成功）。
+- 功能验证：`/panel/` **200**、`/healthz/proxy` **200**；新路由带鉴权实测 `GET /panel/api/cache_stats` **200**、
+  `POST /panel/api/error_ack` **400**（空 body，路由在）、`POST /panel/api/proxies/warp` **200**；
+  前端 `cache_stats` / `error_ack` / `warp` 均已在 `app.js`。
+- 🔴 **健康检查 503，根因是账号侧不是代码**：部署前（14:00）容器已是 `Up 3 days (unhealthy)`；
+  `/healthz` → `total=8, healthy=0, reauth_required=8, realm_servable {cn:false, global:false}`；
+  `data/state.json` 的 mtime 是 **12-25 19:07**，8 个账号全部 `disabled`，reason
+  「网关 401 × 3 且 refresh 验证失败（token 已确认失效）」；启动 WARN 唯一一条是
+  `auth-audit: 待重登=8`。即 12-25 晚全部登录态失效，与本次同步无关。**不做回滚**（回滚也恢复不了凭证）。
+- 回滚（如需）：`docker tag workbuddy2api-panel-wb2api:pre-20261226-1403 workbuddy2api-panel-wb2api:latest`
+  + `docker compose up -d --force-recreate`；或 22 上 `git reset --hard 3127e23` 后重建。
+
 ### 2026-12-26 14:00 巡检并跟入 15 条（上游 19 条含 4 merge；基线 92/41 → 95/41，零收窄）
 
 - 巡检前提：§3 第 0 步通过——工作区干净，HEAD `3127e23`（12-23 13:32），无并发会话。
