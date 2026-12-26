@@ -24,8 +24,8 @@
 
 | 能力 | 基线值 | 怎么量 |
 |---|---|---|
-| 面板路由数 | 92 | `grep -rhoE 'HandleFunc\("' internal/panel \| wc -l` |
-| 服务端路由数 | 40 | `grep -rhoE 'HandleFunc\("' internal/server \| wc -l` |
+| 面板路由数 | 95 | `grep -rhoE 'HandleFunc\("' internal/panel \| wc -l` |
+| 服务端路由数 | 41 | `grep -rhoE 'HandleFunc\("' internal/server \| wc -l` |
 | 模型白名单逻辑 | 存在 `NormalizeAllowedModels` | `grep -rn NormalizeAllowedModels internal/livecfg` |
 | 账号池选号链路 | `pick.go` / `cooldown.go` / `plan.go` 均在 | `ls internal/pool` |
 
@@ -66,6 +66,10 @@
 > `quota_scan_enabled` 默认 **false**（真计费请求，需显式 opt-in）。
 > → **87 / 36**（2026-12-09，随上游跟入 17 条，零收窄；面板 +2）
 > → **92 / 40**（2026-12-14，随上游跟入 34 条，零收窄；面板 +5、服务端 +4）
+> → **92 / 41**（2026-12-23，随上游跟入 63 条，零收窄；服务端 +1 `GET /codex/models`）
+> → **95 / 41**（2026-12-26，随上游跟入 15 条（19 条含 4 merge），零收窄；面板 +3：
+> `GET /panel/api/cache_stats`、`POST /panel/api/error_ack`、`POST /panel/api/proxies/warp`；
+> `go.mod` 新增 wireguard / gvisor / wintun 依赖）
 >
 > ⚠️ 计数口径是**出现次数**（含测试文件里的 httptest mux），不能单看数字判收窄。
 > 判「有没有被砍能力」用路由集合差集：
@@ -233,7 +237,7 @@ dns:
 - [ ] 动手前做过并发自检（§3 第 0 步）：HEAD 最近提交在 15 分钟内时，已先 `fetch` + 对齐远端
 - [ ] `go build ./...` 通过
 - [ ] `go test ./...` 通过（442 个测试文件，慢是正常的）
-- [ ] 路由计数回到 92 / 40
+- [ ] 路由计数回到 95 / 41
 - [ ] `go.mod` 的 module 路径仍是我们 fork 的（若上游改名需评估）
 - [ ] `md/SYNC-LOG.md` 已追加一条，含回滚 tag
 - [ ] `origin/local` 与 `origin/main` 均已推送（`main` 只允许 ff；用 `git ls-remote` 复核，别看 fork 页面）

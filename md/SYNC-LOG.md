@@ -10,6 +10,35 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-26 14:00 巡检并跟入 15 条（上游 19 条含 4 merge；基线 92/41 → 95/41，零收窄）
+
+- 巡检前提：§3 第 0 步通过——工作区干净，HEAD `3127e23`（12-23 13:32），无并发会话。
+  本机 FlClash `127.0.0.1:7890` 不通（`proxy=000`），直连 `200` 但 12s；按 §3.1 清两层代理后
+  `fetch origin` / 巡检成功。
+- 上游 `22afd9d → bcf702a`（巡检时 `main` 自动 ff `11b661c → bcf702a`；上游新 tag `v2026.12.25.2259` 不跟）：
+  **19 条**（15 实质 + 4 merge），相对 `22afd9d` 为 102 文件 **+8048 / −772**。
+- merge 4 条不单独搬（均单提交 PR）：`0e0d9b1`（#429→`fc4d236`）、`6335ecc`（#431→`b609a4f`）、
+  `05a8178`（#428→`17d90ee`）、`2ff3eaa`（#430→`197c88f`）。
+- 回滚 tag：**`pre-sync-20261226-135800`**（= `3127e23`）。
+- 搬入 **15 条 `port:`，零冲突**（保留 `(cherry picked from commit …)` 溯源）：
+  - 指纹跟版必须项：`738274b` CN 5.13.2 / GL 5.13.4 真机头集（8 段 baggage、RPC X-Device-Token、chat UA 统一两段驼峰）、
+    `0c8c4f1` 出站 chat body 补 `cache_retention` / `reasoning_summary` / `extra_vars`；
+  - 请求/流：`43874c2` 流尾校验 tool_call 参数完整性（半截 JSON 记 interrupted）、
+    `81fe36d` `messages[].content` null/缺失/[] 归一空串 + 模型目录探测首号失败顺延、`4da08b3` 缓存重算告警归因 + 错误 body 1KB；
+  - 缓存统计：`50ef503` 新包 `internal/cachestat` + `GET /panel/api/cache_stats` + `session_sticky.smart_ttl`（默认 true）；
+  - 错误汇总：`8a0d7be` 时间窗口聚合 + 服务端确认 `POST /panel/api/error_ack`（`panel-error-acks.json`）；
+  - 代理池：`f1362bd` 出口信息/地区分组/固定地区绑定（`proxy_exit_lookup` 默认改 true）、
+    `98752d2` Cloudflare WARP 节点 `warp://` + `POST /panel/api/proxies/warp`（进程内 wireguard-go）；
+  - 零碎：`5298498` 顶部积分汇总排除禁用号冻结桶、`912f973` gofmt、`4bcd99c` icon ghost 按钮样式、
+    `82b21fc` docs、`b65f429` docs + FUNDING、`d3136a5` autobot 仓库清单。
+- 收窄判定：**零收窄** —— 面板路由 **95**（92 + `cache_stats` / `error_ack` / `proxies/warp`）、
+  服务端路由 **41**、`NormalizeAllowedModels` 12，路由集合差集双向为空；无删除文件、删除行无 `return` 翻转。
+  `go.mod` 新增依赖：`golang.zx2c4.com/wireguard`、`wintun`、`gvisor.dev/gvisor`、`google/btree`、`golang.org/x/time`。
+- 校验：`go build ./...` 通过（新依赖自动下载）；`go vet`（6 个改动包）通过；`node --check internal/panel/app.js` 通过；
+  `go test ./...` **34 包 ok + 2 no test files，0 FAIL**；`main..local` 代码层差异只剩 `bodylimit.go` + 2 个测试（+285 / −3）。
+- 行为变化（部署后须知）：① `features.proxy_exit_lookup` 默认改 **true**（每节点每 6h 经该代理问一次 ip-api，池空无影响）；
+  ② `session_sticky.smart_ttl` 默认 **true**（按缓存统计自动调会话粘性 TTL）；③ 指纹换 5.13.2 / 5.13.4 头集。
+
 ### 2026-12-23 13:31 部署到 192.168.2.22（49 条上线，健康）
 
 - 推送：`origin/local 63f7169..d382430`（48 条 `port:` + 1 条 `docs(sync):`）、`origin/main 8b4682e..22afd9d`（纯 ff）。
