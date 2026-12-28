@@ -10,6 +10,31 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-28 10:55 巡检并跟入 8 条（基线 95/41 → 101/41，零收窄）
+
+- 巡检前提：§3 第 0 步通过——工作区干净，HEAD `491d740`（12-26 14:06），距今 2 天，无并发会话。
+  本机 FlClash 7890 恢复（`proxy=200` 1.0s）；直连仍慢（20s），走代理完成 fetch。
+- 上游 `bcf702a → 4ea2c16`（`main` 已被之前巡检 ff；无新 tag）：**8 条**（全部实质、无 merge），
+  31 文件 **+2544 / −136**。
+- 回滚 tag：**`pre-sync-20261228-105317`**（= `491d740`）。
+- 搬入 **8 条 `port:`，零冲突**（保留 `(cherry picked from commit …)` 溯源）：
+  - `fb9f38d` 覆盖导入保留本地备注（本地为空才采用备份值，#437）；
+  - `a866dbe` 非流式/伪流式聚合认异常 `finish_reason`，不再一律记 success（#432）；
+  - `88459be` **同账号并发网关 401 5s 内合并求证、只计一次**（`gateway401.go`，修 #438 第 2 点：并发 401 瞬间打满「连续 3 次」禁用）；
+  - `661ee30` 归档记逻辑状态、事件结果按 outcome 判成功；
+  - `12f67f2` 设备令牌文件优先且 1 分钟缓存；登录 auth/token 带 `X-Device-Token` 并入盘；
+  - `6d8c9f8` 设备令牌上限 1KB→4KB + 仅可见 ASCII 校验；
+  - `31291ce` X-Device-Token 社区方案全量（内存推送 API、按号目录、intl 开关、配置热生效、`scripts/device-token/` 供给脚本）；
+  - `2d0981d` 内置可选设备令牌供给器（turing-sdk，**默认关**）与 SDK native-only 回落。
+- 收窄判定：**零收窄** —— 面板路由 **101**（95 + 6 条设备令牌路由：`GET/PUT/DELETE /panel/api/device_token`、
+  `POST .../device_token/refresh`、`PUT/DELETE /panel/api/accounts/{uid}/device_token`）、服务端路由 **41**、
+  `NormalizeAllowedModels` 12，差集双向为空；无删除文件、删除行无 `return` 翻转。
+  新配置键 `upstream.device_token` / `device_token_file` / `device_token_intl`（默认 false）/ `device_token_sdk_dir` / `device_token_node` 默认全空/关 → 默认零变化；
+  新增 `scripts/device-token/`（README + generate.cjs）。
+- 校验：`go build ./...` 通过；`go vet`（5 个改动包）通过；`node --check internal/panel/app.js` 通过；
+  `go test ./...` **34 包 ok + 2 no test files，0 FAIL**；`main..local` 代码层差异只剩 `bodylimit.go` + 2 个测试（+285 / −3）。
+- 22 只读查看：`Up 45 hours (healthy)`，`/healthz` **200**（`healthy=2, reauth_required=6, total=8, cn:true, global:false`）。
+
 ### 2026-12-26 14:05 部署到 192.168.2.22（15 条上线；⚠️ 8 个账号待重登，健康检查 503）
 
 - 推送：`origin/local 3127e23..784eccf`、`origin/main 22afd9d..bcf702a`（纯 ff）。
