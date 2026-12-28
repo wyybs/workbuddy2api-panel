@@ -10,6 +10,19 @@
 
 ## 时间线（新→旧）
 
+### 2026-12-28 11:00 部署到 192.168.2.22（8 条上线，healthy）
+
+- 推送：`origin/local 491d740..baebf49`、`origin/main bcf702a..4ea2c16`（纯 ff；local 首次推 schannel 握手失败，重试一次成功）。
+- 22：`491d740 → baebf49`（本次 `git fetch origin` 成功）；配置备份 **`config.json.bak-20261228-1057`**、
+  镜像回滚点 **`pre-20261228-1057`**；构建 **1m35s**。
+- 验证：容器 `Up (healthy)`；`/healthz`、`/healthz/auth`、`/healthz/proxy`、`/panel/` 全 **200**；
+  `/healthz` → `total=8, healthy=2, reauth_required=0, cn:true`（10:50 时 `reauth_required=6`，期间已重登清掉）。
+- 新路由带鉴权实测：`GET /panel/api/device_token` **200**、`POST /panel/api/device_token/refresh` **200**。
+- 启动 WARN 6 条，均为瞬时：`proxy route: no healthy proxy available (1 not probed yet)`（重建后探测未完成）+
+  `updater release check` TLS 握手失败（22 出网抖动）；无 ERROR。
+- 回滚：`docker tag workbuddy2api-panel-wb2api:pre-20261228-1057 workbuddy2api-panel-wb2api:latest`
+  + `docker compose up -d --force-recreate`；或 22 上 `git reset --hard 491d740` 后重建。
+
 ### 2026-12-28 10:55 巡检并跟入 8 条（基线 95/41 → 101/41，零收窄）
 
 - 巡检前提：§3 第 0 步通过——工作区干净，HEAD `491d740`（12-26 14:06），距今 2 天，无并发会话。
